@@ -22,6 +22,19 @@ export interface AnimeResult {
   episodes?: Episode[];
 }
 
+export interface HiAnimeAdvancedParams {
+  page?: number;
+  keyword?: string; // ✅ must exist here
+  type?: "movie" | "tv" | "ova" | "ona" | "special";
+  status?: "currently-airing" | "finished-airing";
+  rated?: "r" | "pg-13" | "pg";
+  score?: number;
+  season?: "spring" | "summer" | "fall" | "winter";
+  language?: "sub" | "dub";
+  sort?: "recently-added" | "most-popular";
+  genres?: string;
+}
+
 export interface Episode {
   id: string;
   number: number;
@@ -157,11 +170,68 @@ export async function fetchRecentAnime(
 
 
 
-export async function searchAnime(query: string): Promise<AnimeResult[]> {
+export async function searchHiAnime(
+  query: string,
+  page = 1
+): Promise<PaginatedAnimeResponse> {
   const data = await safeFetch<any>(
-    `${BASE_URL}/meta/anilist/${encodeURIComponent(query)}`
+    `${BASE_URL}/anime/hianime/${encodeURIComponent(query)}?page=${page}`
   );
-  return data.results ?? [];
+
+  return {
+    currentPage: data.currentPage,
+    hasNextPage: data.hasNextPage,
+    results: (data.results ?? []).map((item: any) => ({
+      id: item.id,
+      title: item.title,
+      image: item.image,
+      releaseDate: item.releaseDate,
+      type: item.type ?? "TV",
+    })),
+  };
+}
+
+
+export interface HiAnimeAdvancedParams {
+  page?: number;
+  type?: "movie" | "tv" | "ova" | "ona" | "special";
+  status?: "currently-airing" | "finished-airing";
+  rated?: "r" | "pg-13" | "pg";
+  score?: number;
+  season?: "spring" | "summer" | "fall" | "winter";
+  language?: "sub" | "dub";
+  startDate?: string;
+  endDate?: string;
+  sort?: "recently-added" | "most-popular";
+  genres?: string;
+}
+
+export async function searchHiAnimeAdvanced(
+  params: HiAnimeAdvancedParams
+): Promise<PaginatedAnimeResponse> {
+  const query = new URLSearchParams();
+
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== "" && value !== null) {
+      query.append(key, String(value));
+    }
+  });
+
+  const data = await safeFetch<any>(
+    `${BASE_URL}/anime/hianime/advanced-search?${query.toString()}`
+  );
+
+  return {
+    currentPage: data.currentPage,
+    hasNextPage: data.hasNextPage,
+    results: (data.results ?? []).map((item: any) => ({
+      id: item.id,
+      title: item.title,
+      image: item.image,
+      releaseDate: item.releaseDate,
+      type: item.type ?? "TV",
+    })),
+  };
 }
 
 export async function fetchAnimeInfo(id: string): Promise<AnimeResult | null> {
@@ -243,11 +313,33 @@ export async function fetchRecentManga(): Promise<MangaResult[]> {
   return data.results ?? [];
 }
 
-export async function searchManga(query: string): Promise<MangaResult[]> {
+// ===============================
+// MANGA SEARCH (MANGADEX)
+// ===============================
+
+export interface PaginatedMangadexResponse {
+  results: MangaResult[];
+  currentPage: number;
+  hasNextPage: boolean;
+}
+
+export async function searchMangadex(
+  query: string,
+  page = 1
+): Promise<PaginatedMangadexResponse> {
   const data = await safeFetch<any>(
-    `${BASE_URL}/manga/mangakakalot/${encodeURIComponent(query)}`
+    `${BASE_URL}/manga/mangadex/${encodeURIComponent(query)}?page=${page}`
   );
-  return data.results ?? [];
+
+  return {
+    currentPage: data.currentPage ?? page,
+    hasNextPage: data.hasNextPage ?? false,
+    results: (data.results ?? []).map((item: any) => ({
+      id: item.id,
+      title: item.title,
+      image: item.image,
+    })),
+  };
 }
 
 export async function fetchMangaInfo(id: string): Promise<MangaResult | null> {
@@ -296,30 +388,29 @@ export async function fetchTrendingHiMovies({
 }
 
 
-export async function fetchRecentMovies(): Promise<MovieResult[]> {
+export interface PaginatedHiMovieSearchResponse {
+  results: MovieResult[];
+  currentPage: number;
+  hasNextPage: boolean;
+}
+
+export async function searchMovies(
+  query: string,
+  page = 1
+): Promise<PaginatedHiMovieSearchResponse> {
   const data = await safeFetch<any>(
-    `${BASE_URL}/movies/flixhq/trending`
+    `${BASE_URL}/movies/himovies/${encodeURIComponent(query)}?page=${page}`
   );
-  return data.results ?? [];
-}
 
-export async function searchMovies(query: string): Promise<MovieResult[]> {
-  const data = await safeFetch<any>(
-    `${BASE_URL}/movies/flixhq/${encodeURIComponent(query)}`
-  );
-  return data.results ?? [];
-}
-
-export async function fetchMovieInfo(id: string): Promise<MovieResult | null> {
-  return safeFetch<MovieResult>(
-    `${BASE_URL}/movies/flixhq/info?id=${encodeURIComponent(id)}`
-  );
-}
-
-export async function fetchMovieSources(episodeId: string) {
-  return safeFetch(
-    `${BASE_URL}/movies/flixhq/watch?episodeId=${encodeURIComponent(
-      episodeId
-    )}&server=upcloud`
-  );
+  return {
+    currentPage: data.currentPage,
+    hasNextPage: data.hasNextPage,
+    results: (data.results ?? []).map((item: any) => ({
+      id: item.id,
+      title: item.title,
+      image: item.image,
+      releaseDate: item.releaseDate,
+      type: item.type ?? "Movie",
+    })),
+  };
 }

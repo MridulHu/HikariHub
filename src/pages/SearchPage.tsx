@@ -3,9 +3,15 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { Search, SlidersHorizontal } from "lucide-react";
-import axios from "axios";
 
-import { searchAnime, searchManga, searchMovies } from "@/lib/api";
+import {
+  searchHiAnime,
+  searchHiAnimeAdvanced,
+  type HiAnimeAdvancedParams,
+  searchMangadex,
+  searchMovies,
+} from "@/lib/api";
+
 import MediaCard from "@/components/MediaCard";
 import MediaCardSkeleton from "@/components/MediaCardSkeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,18 +19,14 @@ import { Button } from "@/components/ui/button";
 
 type MediaFilter = "anime" | "manga" | "movie";
 
-interface AdvancedFilters {
-  type?: string;
-  status?: string;
-  season?: string;
-  genres?: string;
-}
-
 export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState(searchParams.get("q") || "");
   const [filter, setFilter] = useState<MediaFilter>("anime");
-  const [advancedFilters, setAdvancedFilters] = useState<AdvancedFilters>({});
+  const [advancedFilters, setAdvancedFilters] =
+    useState<HiAnimeAdvancedParams>({});
+  const [showFilters, setShowFilters] = useState(false);
+
   const debouncedQuery = useDebounce(query, 400);
 
   useEffect(() => {
@@ -33,39 +35,70 @@ export default function SearchPage() {
     }
   }, []);
 
-  const { data, isLoading } = useQuery({
+  const { data = [], isLoading } = useQuery<any[]>({
     queryKey: ["search", filter, debouncedQuery, advancedFilters],
     queryFn: async () => {
-      if (!debouncedQuery) return [];
-
-      // 🔥 Anime Advanced Search
-      if (filter === "anime" && Object.keys(advancedFilters).length > 0) {
-        const { data } = await axios.get(
-          "https://api.consumet.org/anime/hianime/advanced-search",
-          {
-            params: {
-              keyword: debouncedQuery,
-              page: 1,
-              ...advancedFilters,
-            },
-          }
+      // ======================
+      // 🔥 ANIME
+      // ======================
+      if (filter === "anime") {
+        const hasFilters = Object.entries(advancedFilters).some(
+          ([key, value]) =>
+            key !== "keyword" &&
+            value !== undefined &&
+            value !== ""
         );
-        return data.results;
+
+        // ✅ Advanced search only if real filters are selected
+        if (hasFilters) {
+          const res = await searchHiAnimeAdvanced({
+            page: 1,
+            ...advancedFilters,
+            keyword: debouncedQuery || undefined,
+          });
+
+          return res.results;
+        }
+
+        // ✅ Normal search (official /anime/hianime/{query})
+        if (debouncedQuery) {
+          const res = await searchHiAnime(debouncedQuery, 1);
+          return res.results;
+        }
+
+        return [];
       }
 
-      // Normal search
-      if (filter === "anime") return searchAnime(debouncedQuery);
-      if (filter === "manga") return searchManga(debouncedQuery);
-      return searchMovies(debouncedQuery);
+      // ======================
+      // 🔥 MANGA
+      // ======================
+      if (filter === "manga") {
+        if (!debouncedQuery) return [];
+        const res = await searchMangadex(debouncedQuery, 1);
+        return res.results;
+      }
+
+      // ======================
+      // 🔥 MOVIES
+      // ======================
+      if (filter === "movie") {
+  if (!debouncedQuery) return [];
+  const res = await searchMovies(debouncedQuery, 1);
+  return res.results;
+}
+
+      return [];
     },
     staleTime: 10 * 60 * 1000,
-    enabled: !!debouncedQuery,
   });
 
   return (
     <div className="container mx-auto px-4 pt-24 pb-12">
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
-
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="mb-8"
+      >
         {/* Title + Tabs */}
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-2xl sm:text-3xl font-display font-bold text-foreground whitespace-nowrap">
@@ -82,7 +115,7 @@ export default function SearchPage() {
         </div>
 
         {/* Search Bar */}
-        <div className="glass-card px-4 py-3 mb-6">
+        <div className="glass-card px-4 py-3 mb-4">
           <div className="flex items-center gap-3">
             <Search className="h-5 w-5 text-muted-foreground shrink-0" />
 
@@ -92,22 +125,18 @@ export default function SearchPage() {
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setSearchParams(e.target.value ? { q: e.target.value } : {});
+                setSearchParams(
+                  e.target.value ? { q: e.target.value } : {}
+                );
               }}
               className="bg-transparent text-foreground placeholder:text-muted-foreground outline-none w-full"
             />
 
-            {/* 🔘 Advanced Filter Button */}
             <Button
               variant="secondary"
               size="sm"
               disabled={filter !== "anime"}
-              onClick={() =>
-                setAdvancedFilters({
-                  type: "tv",
-                  status: "currently-airing",
-                })
-              }
+              onClick={() => setShowFilters((prev) => !prev)}
               className="shrink-0"
             >
               <SlidersHorizontal className="h-4 w-4 mr-2" />
@@ -115,6 +144,133 @@ export default function SearchPage() {
             </Button>
           </div>
         </div>
+
+        {/* Advanced Filters */}
+        {filter === "anime" && showFilters && (
+          <div className="glass-card p-4 mb-6 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+
+            <select
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  type: e.target.value as any,
+                }))
+              }
+            >
+              <option value="">Type</option>
+              <option value="tv">TV</option>
+              <option value="movie">Movie</option>
+              <option value="ova">OVA</option>
+              <option value="ona">ONA</option>
+              <option value="special">Special</option>
+            </select>
+
+            <select
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  status: e.target.value as any,
+                }))
+              }
+            >
+              <option value="">Status</option>
+              <option value="currently-airing">Currently Airing</option>
+              <option value="finished-airing">Finished Airing</option>
+            </select>
+
+            <select
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  season: e.target.value as any,
+                }))
+              }
+            >
+              <option value="">Season</option>
+              <option value="spring">Spring</option>
+              <option value="summer">Summer</option>
+              <option value="fall">Fall</option>
+              <option value="winter">Winter</option>
+            </select>
+
+            <select
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  language: e.target.value as any,
+                }))
+              }
+            >
+              <option value="">Language</option>
+              <option value="sub">Sub</option>
+              <option value="dub">Dub</option>
+            </select>
+
+            <select
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  rated: e.target.value as any,
+                }))
+              }
+            >
+              <option value="">Rating</option>
+              <option value="r">R</option>
+              <option value="pg-13">PG-13</option>
+              <option value="pg">PG</option>
+            </select>
+
+            <input
+              type="number"
+              placeholder="Min Score"
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  score: Number(e.target.value),
+                }))
+              }
+            />
+
+            <input
+              type="text"
+              placeholder="Genres (action,adventure)"
+              className="bg-muted p-2 rounded col-span-2"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  genres: e.target.value,
+                }))
+              }
+            />
+
+            <select
+              className="bg-muted p-2 rounded"
+              onChange={(e) =>
+                setAdvancedFilters((p) => ({
+                  ...p,
+                  sort: e.target.value as any,
+                }))
+              }
+            >
+              <option value="">Sort</option>
+              <option value="recently-added">Recently Added</option>
+              <option value="most-popular">Most Popular</option>
+            </select>
+
+            <button
+              className="bg-destructive text-white rounded p-2"
+              onClick={() => setAdvancedFilters({})}
+            >
+              Reset Filters
+            </button>
+          </div>
+        )}
       </motion.div>
 
       {/* Results */}
@@ -123,7 +279,7 @@ export default function SearchPage() {
           ? Array.from({ length: 12 }).map((_, i) => (
               <MediaCardSkeleton key={i} />
             ))
-          : data?.map((item: any, i: number) => (
+          : data.map((item: any, i: number) => (
               <MediaCard
                 key={item.id}
                 id={item.id}
@@ -136,7 +292,7 @@ export default function SearchPage() {
             ))}
       </div>
 
-      {!isLoading && debouncedQuery && (!data || data.length === 0) && (
+      {!isLoading && debouncedQuery && data.length === 0 && (
         <p className="text-center text-muted-foreground mt-12">
           No results found
         </p>
